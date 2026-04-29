@@ -1,0 +1,31 @@
+# Example: JSON API to JSON File Pipeline
+# Run with: pipeline-bootstrap examples/json_api_to_json.yaml
+# Safety: CALL_LIVE_API=false by default — no live calls without .env config
+
+name: api_data_export
+description: "Extract data from a REST API, filter and transform, export to JSON."
+
+sources:
+  - type: json_api
+    url: "https://httpbin.org/json"
+    method: GET
+    headers:
+      Accept: "application/json"
+    pagination:
+      type: page
+      limit: 50
+      results_key: results
+
+transforms:
+  - type: filter
+    condition: "value > 100"
+  - type: rename
+    columns:
+      old_name: new_name
+  - type: derive
+    column: total_value
+    expression: "df['price'] * df['quantity']"
+
+sinks:
+  - type: json
+    path: "output/{{ ds }}/api_export.json"

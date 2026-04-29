@@ -1,0 +1,36 @@
+# Example: Basic CSV-to-PostgreSQL Pipeline
+# Run with: pipeline-bootstrap examples/basic_csv_to_postgres.yaml
+
+name: customer_analytics
+description: "Extract customer data from CSV, enrich with region metrics, load to PostgreSQL."
+
+schedule: "0 6 * * *"
+
+sources:
+  - type: csv
+    path: data/customers.csv
+    delimiter: ","
+    has_header: true
+
+transforms:
+  - type: filter
+    condition: "status == 'active'"
+  - type: aggregate
+    group_by:
+      - region
+    metrics:
+      revenue: sum
+      customer_count: count
+
+sinks:
+  - type: csv
+    path: "output/{{ ds }}/report.csv"
+  - type: postgresql
+    table: analytics.regional_revenue
+    mode: append
+    connection:
+      host: localhost
+      port: 5432
+      db: analytics
+      user: pipeline_user
+      password: "${DB_PASSWORD}"

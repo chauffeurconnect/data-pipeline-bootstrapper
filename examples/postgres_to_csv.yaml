@@ -1,0 +1,32 @@
+# Example: PostgreSQL to CSV Pipeline
+# Run with: pipeline-bootstrap examples/postgres_to_csv.yaml
+# Safety: CALL_LIVE_API=false by default — no DB connection without .env config
+
+name: sales_report
+description: "Extract sales data from PostgreSQL, aggregate by region, export to CSV."
+
+schedule: "0 */4 * * *"
+
+sources:
+  - type: postgresql
+    query: "SELECT order_id, region, product, price, quantity, created_at FROM orders WHERE created_at >= '{{ ds }}'"
+    connection:
+      host: "${DB_HOST}"
+      port: 5432
+      db: "${DB_NAME}"
+      user: "${DB_USER}"
+
+transforms:
+  - type: aggregate
+    group_by:
+      - region
+      - product
+    metrics:
+      total_revenue: sum
+      order_count: count
+  - type: filter
+    condition: "total_revenue > 500"
+
+sinks:
+  - type: csv
+    path: "output/{{ ds }}/sales_report.csv"

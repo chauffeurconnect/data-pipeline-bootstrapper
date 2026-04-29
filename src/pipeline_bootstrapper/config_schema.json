@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "$id": "https://pipeline-bootstrapper.dev/config-schema.json",
+  "title": "Pipeline Bootstrap Config",
+  "description": "Configuration schema for Data Pipeline Bootstrapper — generates production ETL skeletons.",
+  "type": "object",
+  "required": ["name", "sources", "transforms", "sinks"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Project name in snake_case. Becomes the output directory name.",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "minLength": 2,
+      "maxLength": 64
+    },
+    "description": {
+      "type": "string",
+      "description": "Short project description, used in generated README.",
+      "maxLength": 500
+    },
+    "schedule": {
+      "type": "string",
+      "description": "Optional cron expression for scheduled runs (e.g., '0 6 * * *')."
+    },
+    "python_version": {
+      "type": "string",
+      "description": "Minimum Python version (default: 3.9+).",
+      "default": "3.9+",
+      "pattern": "^3\\.(9|1[0-9])\\+?$"
+    },
+    "sources": {
+      "type": "array",
+      "description": "Data sources to extract from. At least one required.",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["type", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "const": "csv" },
+              "path": {
+                "type": "string",
+                "description": "Path to CSV file (local or remote URL)."
+              },
+              "delimiter": {
+                "type": "string",
+                "description": "Field delimiter.",
+                "default": ","
+              },
+              "has_header": {
+                "type": "boolean",
+                "description": "Whether first row is a header.",
+                "default": true
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type", "url"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "const": "json_api" },
+              "url": {
+                "type": "string",
+                "description": "API endpoint URL.",
+                "format": "uri"
+              },
+              "method": {
+                "type": "string",
+                "description": "HTTP method.",
+                "default": "GET",
+                "enum": ["GET", "POST"]
+              },
+              "headers": {
+                "type": "object",
+                "description": "Additional HTTP headers.",
+                "additionalProperties": { "type": "string" }
+              },
+              "pagination": {
+                "type": "object",
+                "description": "Pagination strategy.",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": ["page", "offset", "cursor"]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "default": 100,
+                    "minimum": 1
+                  },
+                  "param_page": { "type": "string", "default": "page" },
+                  "param_offset": { "type": "string", "default": "offset" },
+                  "param_cursor": { "type": "string", "default": "cursor" },
+                  "results_key": {
+                    "type": "string",
+                    "description": "JSON key containing results array.",
+                    "default": "results"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type", "query", "connection"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "const": "postgresql" },
+              "query": {
+                "type": "string",
+                "description": "SQL SELECT query. Supports Jinja2 {{ ds }} for date substitution."
+              },
+              "connection": {
+                "description": "Connection string or object.",
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "description": "Connection string (e.g., 'postgresql://user:pass@host:5432/db')."
+                  },
+                  {
+                    "type": "object",
+                    "required": ["host", "db", "user"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "host": { "type": "string" },
+                      "port": { "type": "integer", "default": 5432 },
+                      "db": { "type": "string" },
+                      "user": { "type": "string" },
+                      "password": { "type": "string" }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "transforms": {
+      "type": "array",
+      "description": "Ordered list of transform steps. Applied sequentially.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": { "const": "join" },
+              "left": { "type": "string", "description": "Left source/column." },
+              "right": { "type": "string", "description": "Right source/column." },
+              "on": { "type": "string", "description": "Join key column." },
+              "how": {
+                "type": "string",
+                "description": "Join type.",
+                "default": "inner",
+                "enum": ["inner", "left", "right", "outer"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": { "const": "aggregate" },
+              "group_by": {
+                "type": "array",
+                "description": "Columns to group by.",
+                "items": { "type": "string" }
+              },
+              "metrics": {
+                "type": "object",
+                "description": "Aggregation functions per column (e.g., {'revenue': 'sum', 'count': 'count'}).",
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": ["sum", "count", "avg", "min", "max", "first", "last"]
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": { "const": "filter" },
+              "condition": {
+                "type": "string",
+                "description": "Pandas query string (e.g., 'revenue > 1000')."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": { "const": "rename" },
+              "columns": {
+                "type": "object",
+                "description": "Map of old_name -> new_name.",
+                "additionalProperties": { "type": "string" }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": { "const": "derive" },
+              "column": {
+                "type": "string",
+                "description": "Name of the new derived column."
+              },
+              "expression": {
+                "type": "string",
+                "description": "Pandas expression (e.g., 'price * quantity')."
+              }
+            }
+          }
+        ]
+      }
+    },
+    "sinks": {
+      "type": "array",
+      "description": "Destinations to load data into. At least one required.",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["type", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "const": "csv" },
+              "path": {
+                "type": "string",
+                "description": "Output path. Supports {{ ds }} for date substitution."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "const": "json" },
+              "path": {
+                "type": "string",
+                "description": "Output path. Supports {{ ds }} for date substitution."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["type", "table", "connection"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "const": "postgresql" },
+              "table": {
+                "type": "string",
+                "description": "Target table (e.g., 'analytics.regional_revenue')."
+              },
+              "mode": {
+                "type": "string",
+                "description": "Write mode.",
+                "default": "append",
+                "enum": ["append", "replace", "upsert"]
+              },
+              "connection": {
+                "description": "Connection string or object.",
+                "oneOf": [
+                  { "type": "string" },
+                  {
+                    "type": "object",
+                    "required": ["host", "db", "user"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "host": { "type": "string" },
+                      "port": { "type": "integer", "default": 5432 },
+                      "db": { "type": "string" },
+                      "user": { "type": "string" },
+                      "password": { "type": "string" }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
